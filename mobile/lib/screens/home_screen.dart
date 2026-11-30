@@ -10,6 +10,7 @@ import '../widgets/responsive_wrapper.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/todo_section.dart';
 import 'mes_trajets_screen.dart';
+import 'conversations_screen.dart';
 import 'notifications_screen.dart';
 import 'parcourir_ads_screen.dart';
 
@@ -40,7 +41,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> _trajets = [];
   List<Map<String, dynamic>> _demandesRecues = [];
-  int _nbNonLus = 0;
+  final Map<String, int> _messagesNonLusParDemande = {};
+  final Set<String> _actionsEnCours = {};
+  final GlobalKey _cardKey = GlobalKey();
+  bool _carteEnEvidence = false;
   bool _chargement = true;
   String? _erreur;
   TrajetEnVedetteResult? _vedette;
@@ -75,16 +79,11 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       setState(() {
         _trajets = List<Map<String, dynamic>>.from(trajets);
-        _demandesRecues =
-            List<Map<String, dynamic>>.from(recues)
-                .where((d) => d['statut'] == 'en_attente')
-                .toList();
+        _demandesRecues = List<Map<String, dynamic>>.from(recues);
         _vedette = vedette;
         _chargement = false;
       });
-      final nonLues =
-          await NotificationReadService.nonLues(_demandesRecues);
-      if (mounted) setState(() => _nbNonLus = nonLues.length);
+      await _calculerMessagesNonLus(vedette);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -96,6 +95,39 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _refresh() => _charger();
 
+  /// Compte les messages non lus des partenaires confirmés du trajet en vedette.
+  Future<void> _calculerMessagesNonLus(TrajetEnVedetteResult? vedette) async {
+    final compte = <String, int>{};
+    if (vedette != null) {
+      final trajetId = vedette.trajet['id'];
+      final confirmees = _demandesRecues.where((d) {
+        final ad = d['ad'] as Map<String, dynamic>?;
+        return d['statut'] == 'acceptee' && ad?['id'] == trajetId;
+      });
+      for (final d in confirmees) {
+        final id = d['id'] as String? ?? '';
+        if (id.isEmpty) continue;
+        try {
+          final messages = await ApiService.getMessages(id, widget.userId);
+          compte[id] =
+              await NotificationReadService.nbMessagesNonLus(
+            messages,
+            id,
+            widget.userId,
+          );
+        } catch (_) {
+          compte[id] = 0; // erreur réseau : pas de faux point rouge
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _messagesNonLusParDemande
+        ..clear()
+        ..addAll(compte);
+    });
+  }
+
   Future<void> _ouvrirChat({
     required String demandeId,
     required String partenaireNom,
@@ -103,7 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }) async {
     await chatDeferred.loadLibrary();
     if (!mounted) return;
-    Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => chatDeferred.ChatScreen(
@@ -114,6 +146,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+    if (!mounted) return;
+    await _charger();
   }
 
   /// Ouvre directement une demande reçue avec réponse + messagerie.
@@ -160,6 +194,89 @@ class _HomeScreenState extends State<HomeScreen> {
     await _ouvrirDemandeRecue(demande);
   }
 
+  /// Accepte ou refuse une demande directement depuis la carte, puis rafraîchit
+  /// la carte sans quitter l'accueil.
+  Future<void> _traiterDemandeVedette(
+    Map<String, dynamic> d,
+    bool accepter,
+  ) async {
+    final id = d['id'] as String? ?? '';
+    if (id.isEmpty || _actionsEnCours.contains(id)) return;
+    setState(() => _actionsEnCours.add(id));
+    try {
+      if (accepter) {
+        await ApiService.accepterDemande(id, widget.userId);
+      } else {
+        await ApiService.refuserDemande(id, widget.userId);
+      }
+      await NotificationReadService.marquerCommeLues([id]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(accepter ? 'Demande acceptée' : 'Demande refusée'),
+        backgroundColor: accepter ? kGreen : kRed,
+      ));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message), backgroundColor: kRed),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Action impossible, réessaie.'),
+        backgroundColor: kRed,
+      ));
+    } finally {
+      if (mounted) setState(() => _actionsEnCours.remove(id));
+    }
+    if (!mounted) return;
+    await _charger();
+  }
+
+  Future<void> _ecrireADemande(Map<String, dynamic> d) async {
+    final id = d['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    // Ouvrir la discussion = messages actuels lus.
+    await NotificationReadService.marquerMessagesLus(id);
+    if (mounted) setState(() => _messagesNonLusParDemande[id] = 0);
+    final demandeur = (d['demandeur'] as Map<String, dynamic>?) ?? {};
+    final ad = (d['ad'] as Map<String, dynamic>?) ?? {};
+    await _ouvrirChat(
+      demandeId: id,
+      partenaireNom:
+          '${demandeur['prenom'] ?? ''} ${demandeur['nom'] ?? ''}'.trim(),
+      trajetLabel: '${ad['depart'] ?? ''} → ${ad['destination'] ?? ''}',
+    );
+  }
+
+  Future<void> _ouvrirDiscussions() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ConversationsScreen(userId: widget.userId),
+      ),
+    );
+    if (!mounted) return;
+    await _charger();
+  }
+
+  /// La cloche ramène à la carte du trajet actif au lieu d'ouvrir un autre écran.
+  void _allerCarteVedette() {
+    final context = _cardKey.currentContext;
+    if (context != null) {
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOut,
+      );
+    }
+    if (!mounted) return;
+    setState(() => _carteEnEvidence = true);
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _carteEnEvidence = false);
+    });
+  }
+
   String _dateJour() {
     final m = DateTime.now();
     const jours = [
@@ -172,7 +289,15 @@ class _HomeScreenState extends State<HomeScreen> {
     return '${jours[m.weekday - 1]} ${m.day} ${mois[m.month - 1]}';
   }
 
-  int get _nbATraiter => _nbNonLus;
+  int get _nbATraiter {
+    final demandesEnAttente =
+        _demandesRecues.where((d) => d['statut'] == 'en_attente').length;
+    final messages = _messagesNonLusParDemande.values.fold<int>(
+      0,
+      (somme, nb) => somme + nb,
+    );
+    return demandesEnAttente + messages;
+  }
 
   Widget _sectionTitle(String title, {int? count}) {
     return Padding(
@@ -331,6 +456,12 @@ class _HomeScreenState extends State<HomeScreen> {
           DateTime(aujourdhui.year, aujourdhui.month, aujourdhui.day);
       return statut == 'annule' || d.isBefore(aujourdhuiJour);
     });
+    final demandesVedette = _vedette == null
+        ? <Map<String, dynamic>>[]
+        : _demandesRecues.where((d) {
+            final ad = d['ad'] as Map<String, dynamic>?;
+            return ad?['id'] == _vedette!.trajet['id'];
+          }).toList();
 
     return Scaffold(
       backgroundColor: kCream,
@@ -373,17 +504,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   GestureDetector(
-                    onTap: () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => NotificationsScreen(
-                            userId: widget.userId,
-                          ),
-                        ),
-                      );
-                      _charger();
-                    },
+                    onTap: _allerCarteVedette,
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
@@ -482,9 +603,14 @@ class _HomeScreenState extends State<HomeScreen> {
               else if (_vedette != null) ...[
                 // ===== Carte « Trajet en vedette » =====
                 HeroTripCard(
+                  key: _cardKey,
                   vedette: _vedette!,
                   userId: widget.userId,
                   prenom: widget.prenom,
+                  enEvidence: _carteEnEvidence,
+                  demandes: demandesVedette,
+                  messagesNonLus: _messagesNonLusParDemande,
+                  actionsEnCours: _actionsEnCours,
                   onDetail: () async {
                     await detailDeferred.loadLibrary();
                     if (!mounted) return;
@@ -538,11 +664,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       );
                     }
                   },
+                  onAccepter: (d) => _traiterDemandeVedette(d, true),
+                  onRefuser: (d) => _traiterDemandeVedette(d, false),
+                  onEcrire: _ecrireADemande,
+                  onDiscussions: _ouvrirDiscussions,
                 ),
 
                 // ===== Section « À traiter » =====
                 TodoSection(
-                  demandesRecues: _demandesRecues,
+                  demandesRecues: _demandesRecues
+                      .where((d) => d['statut'] == 'en_attente')
+                      .toList(),
                   nbMessagesNonLus: 0,
                   userId: widget.userId,
                   onRepondre: _ouvrirDemandeRecue,

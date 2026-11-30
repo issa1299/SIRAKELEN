@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../main.dart';
+import '../services/api_service.dart';
 import '../services/carte_service.dart';
 import '../services/trip_selection.dart';
 import '../widgets/mini_trajet_map.dart';
@@ -40,6 +41,23 @@ class HeroTripCard extends StatefulWidget {
   final VoidCallback onVoirDemande;
   final VoidCallback onDiscuter;
 
+  /// Demandes reçues portant sur ce trajet (toutes statuts confondus).
+  final List<Map<String, dynamic>> demandes;
+
+  /// Nombre de messages non lus par identifiant de demande.
+  final Map<String, int> messagesNonLus;
+
+  /// Demandes en cours de traitement (boutons désactivés).
+  final Set<String> actionsEnCours;
+
+  final ValueChanged<Map<String, dynamic>> onAccepter;
+  final ValueChanged<Map<String, dynamic>> onRefuser;
+  final ValueChanged<Map<String, dynamic>> onEcrire;
+  final VoidCallback onDiscussions;
+
+  /// Mise en évidence temporaire lorsque la cloche est touchée.
+  final bool enEvidence;
+
   const HeroTripCard({
     super.key,
     required this.vedette,
@@ -51,7 +69,18 @@ class HeroTripCard extends StatefulWidget {
     required this.onVoirCompatibles,
     required this.onVoirDemande,
     required this.onDiscuter,
+    this.demandes = const [],
+    this.messagesNonLus = const {},
+    this.actionsEnCours = const {},
+    this.onAccepter = _noop,
+    this.onRefuser = _noop,
+    this.onEcrire = _noop,
+    this.onDiscussions = _noopVoid,
+    this.enEvidence = false,
   });
+
+  static void _noop(_) {}
+  static void _noopVoid() {}
 
   Map<String, dynamic> get t => vedette.trajet;
 
@@ -98,6 +127,13 @@ class _HeroTripCardState extends State<HeroTripCard> {
   TrajetEnVedetteResult get vedette => widget.vedette;
   String get contexte => vedette.contexte;
 
+  List<Map<String, dynamic>> get demandesEnAttente => widget.demandes
+      .where((d) => (d['statut'] as String?) == 'en_attente')
+      .toList();
+  List<Map<String, dynamic>> get demandesConfirmees => widget.demandes
+      .where((d) => (d['statut'] as String?) == 'acceptee')
+      .toList();
+
   @override
   Widget build(BuildContext context) {
     final statutInfo = infoStatut(t['statut'] as String? ?? '');
@@ -108,7 +144,10 @@ class _HeroTripCardState extends State<HeroTripCard> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kBorder),
+        border: Border.all(
+          color: widget.enEvidence ? kOrange : kBorder,
+          width: widget.enEvidence ? 1.5 : 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: kCardShadow,
@@ -256,39 +295,43 @@ class _HeroTripCardState extends State<HeroTripCard> {
             const SizedBox(height: 12),
           ],
 
-          // Ligne de statut avec point coloré
-          Row(
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: statutInfo.text,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _libelleStatutContexte(contexte, statutInfo.libelle, t),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+          // Ligne de statut avec point coloré — remplacée par le bloc des
+          // demandes quand le trajet en a reçu.
+          if (widget.demandes.isEmpty) ...[
+            Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
                     color: statutInfo.text,
+                    shape: BoxShape.circle,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Action principale
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: _boutonPrincipal(contexte),
-          ),
-          const SizedBox(height: 10),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _libelleStatutContexte(contexte, statutInfo.libelle, t),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: statutInfo.text,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: _boutonPrincipal(contexte),
+            ),
+            const SizedBox(height: 10),
+          ] else ...[
+            _blocDemandes(),
+            const SizedBox(height: 10),
+          ],
 
           // +N autre(s) trajet(s) le même jour
           if (vedette.nbAutresMemeJour > 0) ...[
@@ -325,6 +368,289 @@ class _HeroTripCardState extends State<HeroTripCard> {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _blocDemandes() {
+    final enAttente = demandesEnAttente;
+    final confirmees = demandesConfirmees;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kOrangeLight,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kOrange.withAlpha(80)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (enAttente.isNotEmpty) ...[
+            Row(
+              children: [
+                const Icon(Icons.mail_outline_rounded,
+                    size: 16, color: kOrange),
+                const SizedBox(width: 7),
+                Text(
+                  '${enAttente.length} demandes reçues',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: kOrange,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ...enAttente.map(_ligneEnAttente),
+          ],
+          if (confirmees.isNotEmpty) ...[
+            if (enAttente.isNotEmpty) const SizedBox(height: 10),
+            if (confirmees.length == 1)
+              _ligneConfirmee(confirmees.first)
+            else
+              _ligneConfirmationsMultiples(confirmees),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _prenom(Map<String, dynamic> d) {
+    final demandeur = (d['demandeur'] as Map<String, dynamic>?) ?? {};
+    return (demandeur['prenom'] as String?)?.trim().isNotEmpty == true
+        ? demandeur['prenom'] as String
+        : 'Participant';
+  }
+
+  Widget _avatarDemandeur(Map<String, dynamic> d, {double radius = 17}) {
+    final demandeur = (d['demandeur'] as Map<String, dynamic>?) ?? {};
+    final photo = demandeur['photoUrl'] as String?;
+    final hasPhoto = photo != null && photo.isNotEmpty;
+    final prenom = _prenom(d);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: Colors.white,
+      backgroundImage: hasPhoto
+          ? NetworkImage(ApiService.resolvePhoto(photo) ?? photo)
+          : null,
+      child: hasPhoto
+          ? null
+          : Text(
+              prenom.isNotEmpty ? prenom[0].toUpperCase() : '?',
+              style: const TextStyle(
+                color: kOrange,
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+              ),
+            ),
+    );
+  }
+
+  Widget _pointMessages(int nb) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      decoration: const BoxDecoration(
+        color: kRed,
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        '$nb',
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 9,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+
+  Widget _ligneEnAttente(Map<String, dynamic> d) {
+    final id = d['id'] as String? ?? '';
+    final occupe = widget.actionsEnCours.contains(id);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          _avatarDemandeur(d),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _prenom(d),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: kTextPrimary,
+              ),
+            ),
+          ),
+          if (occupe)
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2, color: kOrange),
+            )
+          else
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () => widget.onRefuser(d),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Refuser',
+                    style: TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w700, color: kRed),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: () => widget.onAccepter(d),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kOrange,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 32),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                  ),
+                  child: const Text(
+                    'Accepter',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ligneConfirmee(Map<String, dynamic> d) {
+    final id = d['id'] as String? ?? '';
+    final prenom = _prenom(d);
+    final nb = widget.messagesNonLus[id] ?? 0;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          _avatarDemandeur(d),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    '$prenom confirmé(e)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: kTextPrimary,
+                    ),
+                  ),
+                ),
+                if (nb > 0) ...[
+                  const SizedBox(width: 6),
+                  _pointMessages(nb),
+                ],
+              ],
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: () => widget.onEcrire(d),
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),
+            label: Text(
+              'Écrire à $prenom',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+            ),
+            style: FilledButton.styleFrom(
+              backgroundColor: kOrange,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(0, 32),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(9),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ligneConfirmationsMultiples(List<Map<String, dynamic>> demandes) {
+    final totalNonLus = demandes.fold<int>(
+      0,
+      (somme, d) => somme + (widget.messagesNonLus[d['id'] as String? ?? ''] ?? 0),
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Row(
+            children: demandes
+                .map((d) => Padding(
+                      padding: const EdgeInsets.only(right: 3),
+                      child: _avatarDemandeur(d, radius: 14),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    '${demandes.length} partenaires confirmés',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: kTextPrimary,
+                    ),
+                  ),
+                ),
+                if (totalNonLus > 0) ...[
+                  const SizedBox(width: 5),
+                  _pointMessages(totalNonLus),
+                ],
+              ],
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: widget.onDiscussions,
+            icon: const Icon(Icons.forum_outlined, size: 14),
+            label: Text(
+              'Discussions (${demandes.length})',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+            ),
+            style: FilledButton.styleFrom(
+              backgroundColor: kOrange,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              minimumSize: const Size(0, 32),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(9),
+              ),
+            ),
           ),
         ],
       ),
