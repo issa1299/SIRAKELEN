@@ -8,6 +8,7 @@ import '../widgets/skeleton_loader.dart';
 import 'publier_screen.dart';
 
 // Ecran lourd charge a la demande.
+import 'demande_recue_screen.dart' deferred as demandeDeferred;
 import 'detail_ad_screen.dart' deferred as detailDeferred;
 
 /// Nouvel écran « Mes trajets » avec 3 onglets :
@@ -84,6 +85,34 @@ class _MesTrajetsScreenState extends State<MesTrajetsScreen>
   }
 
   Future<void> _refresh() => _charger();
+
+  /// Ouvre une demande reçue/envoyée avec les actions de réponse et la discussion.
+  Future<void> _ouvrirDemande(Map<String, dynamic> d) async {
+    final id = d['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    await demandeDeferred.loadLibrary();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => demandeDeferred.DemandeRecueScreen(
+          demandeId: id,
+          userId: widget.userId,
+          partenaireNom: d['autreNom'] as String? ?? 'Partenaire',
+          trajetLabel: (() {
+            final ad = d['ad'] as Map<String, dynamic>?;
+            return ad == null
+                ? 'Trajet'
+                : '${ad['depart'] ?? ''} → ${ad['destination'] ?? ''}';
+          })(),
+          demandeInitiale: d,
+          estRecue: d['type'] == 'recue',
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _charger();
+  }
 
   /// Liste des trajets « À venir » (date >= aujourd'hui, statut != annulé)
   List<Map<String, dynamic>> get _trajetsAVenir {
@@ -453,12 +482,16 @@ class _MesTrajetsScreenState extends State<MesTrajetsScreen>
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: kBorder),
       ),
+      child: InkWell(
+        onTap: () => _ouvrirDemande(d),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+        padding: const EdgeInsets.all(14),
       child: Row(
         children: [
           CircleAvatar(
@@ -516,6 +549,8 @@ class _MesTrajetsScreenState extends State<MesTrajetsScreen>
             ),
           ),
         ],
+      ),
+      ),
       ),
     );
   }

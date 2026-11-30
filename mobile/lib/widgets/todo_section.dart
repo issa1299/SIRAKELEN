@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../services/api_service.dart';
-import '../screens/mes_trajets_screen.dart';
 
 /// Section « À traiter » : max 2 lignes, masquée si vide.
 /// Affiche les demandes reçues sans réponse et les messages non lus.
@@ -9,7 +8,7 @@ class TodoSection extends StatelessWidget {
   final List<Map<String, dynamic>> demandesRecues;
   final int nbMessagesNonLus;
   final String userId;
-  final VoidCallback onRepondre;
+  final ValueChanged<Map<String, dynamic>> onRepondre;
   final VoidCallback onVoirNotifications;
 
   const TodoSection({
@@ -92,7 +91,7 @@ class TodoSection extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: onRepondre,
+          onTap: () => onRepondre(d),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Row(
@@ -183,7 +182,10 @@ class TodoSection extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: kBorder),
       ),
-      child: Row(
+      child: InkWell(
+        onTap: onVoirNotifications,
+        borderRadius: BorderRadius.circular(14),
+        child: Row(
         children: [
           const CircleAvatar(
             radius: 18,
@@ -215,6 +217,7 @@ class TodoSection extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -239,17 +242,7 @@ class TodoSection extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: GestureDetector(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => MesTrajetsScreen(
-                      userId: userId,
-                      initialTab: 1, // onglet Demandes
-                    ),
-                  ),
-                );
-              },
+              onTap: onVoirNotifications,
               child: Text(
                 '+$nbAutres autres',
                 style: const TextStyle(

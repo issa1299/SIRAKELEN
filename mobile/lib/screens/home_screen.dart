@@ -15,6 +15,7 @@ import 'parcourir_ads_screen.dart';
 
 // Ecrans lourds charges a la demande (deferred loading).
 import 'chat_screen.dart' deferred as chatDeferred;
+import 'demande_recue_screen.dart' deferred as demandeDeferred;
 import 'detail_ad_screen.dart' deferred as detailDeferred;
 import 'profil_autre_screen.dart' deferred as profilAutreDeferred;
 
@@ -113,6 +114,50 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+  }
+
+  /// Ouvre directement une demande reçue avec réponse + messagerie.
+  Future<void> _ouvrirDemandeRecue(Map<String, dynamic> d) async {
+    final demandeur = (d['demandeur'] as Map<String, dynamic>?) ?? {};
+    final ad = (d['ad'] as Map<String, dynamic>?) ?? {};
+    await demandeDeferred.loadLibrary();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => demandeDeferred.DemandeRecueScreen(
+          demandeId: d['id'] as String,
+          userId: widget.userId,
+          partenaireNom:
+              '${demandeur['prenom'] ?? ''} ${demandeur['nom'] ?? ''}'.trim(),
+          trajetLabel: '${ad['depart'] ?? ''} → ${ad['destination'] ?? ''}',
+          demandeInitiale: d,
+          estRecue: true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _charger();
+  }
+
+  /// Le bouton « Voir la demande » de la carte en vedette ouvre la demande
+  /// en attente correspondante lorsqu'elle existe.
+  Future<void> _voirDemandeVedette() async {
+    final vedette = _vedette;
+    if (vedette == null) {
+      _tabDemandes();
+      return;
+    }
+    final trajetId = vedette.trajet['id'];
+    final demande = _demandesRecues.where((d) {
+      final ad = d['ad'] as Map<String, dynamic>?;
+      return d['statut'] == 'en_attente' && ad?['id'] == trajetId;
+    }).firstOrNull;
+    if (demande == null) {
+      _tabDemandes();
+      return;
+    }
+    await _ouvrirDemandeRecue(demande);
   }
 
   String _dateJour() {
@@ -480,7 +525,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
-                  onVoirDemande: () => _tabDemandes(),
+                  onVoirDemande: _voirDemandeVedette,
                   onDiscuter: () {
                     if (_vedette!.partenaire != null &&
                         _vedette!.partenairePrenom != null) {
@@ -500,7 +545,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   demandesRecues: _demandesRecues,
                   nbMessagesNonLus: 0,
                   userId: widget.userId,
-                  onRepondre: _tabDemandes,
+                  onRepondre: _ouvrirDemandeRecue,
                   onVoirNotifications: () {
                     Navigator.push(
                       context,

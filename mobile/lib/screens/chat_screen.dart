@@ -10,12 +10,17 @@ class ChatScreen extends StatefulWidget {
   final String userId;
   final String partenaireNom;
   final String trajetLabel;
+
+  /// Intégrée dans l'écran de réponse à une demande : pas de Scaffold propre.
+  final bool embedded;
+
   const ChatScreen({
     super.key,
     required this.demandeId,
     required this.userId,
     required this.partenaireNom,
     required this.trajetLabel,
+    this.embedded = false,
   });
 
   @override
@@ -100,6 +105,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final conversation = _conversation();
+    if (widget.embedded) return conversation;
     return Scaffold(
       backgroundColor: kCream,
       appBar: AppBar(
@@ -117,7 +124,12 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         centerTitle: true,
       ),
-      body: Column(
+      body: conversation,
+    );
+  }
+
+  Widget _conversation() {
+    return Column(
         children: [
           Expanded(
             child: _messages.isEmpty
@@ -253,8 +265,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
           ),
-        ],
-      ),
+    ],
     );
   }
 }

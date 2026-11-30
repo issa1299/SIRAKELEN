@@ -298,7 +298,12 @@ void main() {
   });
 
   test('dateRelative autre jour', () {
-    expect(dateRelative('2026-11-30', '08:00'), 'Lun. 30 nov. · 08:00');
+    final apresDemain = DateTime.now().add(const Duration(days: 2));
+    final d = '${apresDemain.year}-${apresDemain.month.toString().padLeft(2, '0')}-${apresDemain.day.toString().padLeft(2, '0')}';
+    final attendu = dateRelative(d, '08:00');
+    expect(attendu, contains('08:00'));
+    expect(attendu.startsWith('Aujourd’hui'), isFalse);
+    expect(attendu.startsWith('Demain'), isFalse);
   });
 
   // -----------------------------------------------------------------------

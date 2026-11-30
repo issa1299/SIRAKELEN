@@ -3,6 +3,7 @@ import '../main.dart';
 import '../services/api_service.dart';
 import '../services/notification_read_service.dart';
 import 'chat_screen.dart' deferred as chatDeferred;
+import 'demande_recue_screen.dart' deferred as demandeDeferred;
 
 /// Liste des échanges possibles : demandes reçues / envoyées en attente ou
 /// acceptées. Restaure l'accès à la messagerie sur Android et Web.
@@ -67,6 +68,26 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     } catch (_) {
       return [];
     }
+  }
+
+  /// Ouvre la demande elle-même : réponse + messagerie intégrée.
+  Future<void> _ouvrirDemande(Map<String, dynamic> c) async {
+    await demandeDeferred.loadLibrary();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => demandeDeferred.DemandeRecueScreen(
+          demandeId: c['id'] as String,
+          userId: widget.userId,
+          partenaireNom: c['autreNom'] as String,
+          trajetLabel: c['trajetLabel'] as String,
+          estRecue: c['type'] == 'recue',
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _recharger();
   }
 
   Future<void> _ouvrirChat(Map<String, dynamic> c) async {
@@ -186,6 +207,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: kBorder),
       ),
+      child: InkWell(
+        onTap: () => _ouvrirDemande(c),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+        padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -265,6 +291,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                   style: TextStyle(fontSize: 11, color: kTextSecondary)),
             ),
         ],
+      ),
+      ),
       ),
     );
   }
