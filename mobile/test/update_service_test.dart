@@ -9,54 +9,54 @@ AppVersionInfo version(String v, int build, {String plateforme = 'android'}) {
     plateforme: plateforme,
     apkUrl: 'https://example.test/app.apk',
     notes: 'Nouveauté',
-    datePublication: DateTime(2026, 11, 29),
+    datePublication: DateTime(2026, 11, 30),
     obligatoire: false,
   );
 }
 
 void main() {
-  group('comparaison version / build (installé 1.0.2+3)', () {
+  group('comparaison version / build (installé 1.0.3+4)', () {
     test('aucune version -> aucune mise à jour', () {
       expect(UpdateService.miseAJourDisponible(null), isFalse);
     });
 
-    test('build supérieur au build installé (3) -> mise à jour', () {
-      expect(UpdateService.miseAJourDisponible(version('1.0.3', 4)), isTrue);
+    test('build supérieur au build installé (4) -> mise à jour', () {
+      expect(UpdateService.miseAJourDisponible(version('1.0.4', 5)), isTrue);
     });
 
     test('build égal et version égale -> aucune mise à jour', () {
-      expect(UpdateService.miseAJourDisponible(version('1.0.2', 3)), isFalse);
+      expect(UpdateService.miseAJourDisponible(version('1.0.3', 4)), isFalse);
     });
 
     test('build égal et version supérieure -> mise à jour', () {
-      expect(UpdateService.miseAJourDisponible(version('1.0.3', 3)), isTrue);
-      expect(UpdateService.miseAJourDisponible(version('2.0.0', 3)), isTrue);
+      expect(UpdateService.miseAJourDisponible(version('1.0.4', 4)), isTrue);
+      expect(UpdateService.miseAJourDisponible(version('2.0.0', 4)), isTrue);
     });
 
     test('build égal et version inférieure -> aucune mise à jour', () {
-      expect(UpdateService.miseAJourDisponible(version('1.0.1', 3)), isFalse);
+      expect(UpdateService.miseAJourDisponible(version('1.0.2', 4)), isFalse);
     });
 
     test('build inférieur -> aucune mise à jour (build fait foi)', () {
-      expect(UpdateService.miseAJourDisponible(version('9.0.0', 2)), isFalse);
+      expect(UpdateService.miseAJourDisponible(version('9.0.0', 3)), isFalse);
     });
 
-    test('comparaison numérique des segments (1.10.0 > 1.0.2)', () {
-      expect(UpdateService.miseAJourDisponible(version('1.10.0', 3)), isTrue);
+    test('comparaison numérique des segments (1.10.0 > 1.0.3)', () {
+      expect(UpdateService.miseAJourDisponible(version('1.10.0', 4)), isTrue);
     });
 
-    test('versions à segments différents (1.2 > 1.0.2)', () {
-      expect(UpdateService.miseAJourDisponible(version('1.2', 3)), isTrue);
+    test('versions à segments différents (1.2 > 1.0.3)', () {
+      expect(UpdateService.miseAJourDisponible(version('1.2', 4)), isTrue);
     });
 
-    test('suffixe de build dans la chaîne ignoré (1.0.2+4 = 1.0.2)', () {
-      expect(UpdateService.miseAJourDisponible(version('1.0.2+4', 3)), isFalse);
+    test('suffixe de build dans la chaîne ignoré (1.0.3+5 = 1.0.3)', () {
+      expect(UpdateService.miseAJourDisponible(version('1.0.3+5', 4)), isFalse);
     });
 
     test('plateforme web acceptée par la comparaison', () {
       expect(
         UpdateService.miseAJourDisponible(
-          version('1.1.0', 4, plateforme: 'web'),
+          version('1.1.0', 5, plateforme: 'web'),
         ),
         isTrue,
       );

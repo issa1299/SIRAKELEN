@@ -57,12 +57,12 @@ class AppVersionInfo {
 }
 
 class UpdateService {
-  /// Version installée (sync avec pubspec.yaml : 1.0.2+3).
+  /// Version installée (sync avec pubspec.yaml : 1.0.3+4).
   ///
   /// À mettre à jour en même temps que pubspec.yaml lors d'une release :
   /// `version: X.Y.Z+N` → versionInstallee = 'X.Y.Z', buildInstalle = N.
-  static const String versionInstallee = '1.0.2';
-  static const int buildInstalle = 3;
+  static const String versionInstallee = '1.0.3';
+  static const int buildInstalle = 4;
 
   /// Récupère la dernière version active pour la plateforme courante.
   static Future<AppVersionInfo?> verifierDerniereVersion() async {
